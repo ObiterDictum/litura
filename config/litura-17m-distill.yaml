@@ -1,6 +1,6 @@
 run_name: litura-17m-v1
 seed: 42
-label_schema: config/rampart-labels.json
+label_schema: config/litura-labels.json
 
 student:
   backbone: jhu-clsp/ettin-encoder-17m

@@ -1,6 +1,6 @@
 run_name: litura-32m-v4
 seed: 42
-label_schema: config/rampart-labels.json
+label_schema: config/litura-labels.json
 
 student:
   backbone: /home/ubuntu/obiter-redact-train/runs/ettin-32m-mit-v3/student_fp32

@@ -1,5 +1,5 @@
 {
-  "schema_version": "rampart-bio-v1",
+  "schema_version": "litura-bio-v1",
   "num_labels": 35,
   "windowing": {
     "model_max_tokens": 512,
