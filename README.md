@@ -21,9 +21,9 @@ Full 10-model benchmark data: [`benchmarks/benchmark_full_995.csv`](benchmarks/b
 ## Entity Taxonomy (35 BIO Labels)
 
 Defined in `config/litura-labels.json` (`480`-token sliding windows, `64`-token overlap, hyphen-to-space normalization):
-- **People**: `GIVEN_NAME`, `SURNAME` (including bare surnames, initials, multicultural UK names)
-- **UK & International Contact / Address**: `BUILDING_NUMBER`, `STREET_NAME`, `SECONDARY_ADDRESS`, `CITY`, `STATE`, `ZIP_CODE` (UK postcodes), `PHONE`, `EMAIL`, `URL`
-- **Financial & Government IDs**: `BANK_ACCOUNT` (UK 8-digit accounts & GB IBANs), `ROUTING_NUMBER` (UK 6-digit sort codes), `TAX_ID` (UK UTR/PAYE), `GOVERNMENT_ID` (UK NI numbers, 10-digit NHS numbers, CHI), `PASSPORT`, `DRIVERS_LICENSE`
+- **People**: Given names and surnames (`GIVEN_NAME`, `SURNAME` — including bare surnames, initials, and multicultural UK names)
+- **UK & International Contact / Address**: Building numbers, street names, flat/secondary addresses, cities/towns, UK counties/regions, UK postcodes, phone numbers, emails, and URLs (`BUILDING_NUMBER`, `STREET_NAME`, `SECONDARY_ADDRESS`, `CITY`, `STATE` *(counties/regions)*, `ZIP_CODE` *(postcodes)*, `PHONE`, `EMAIL`, `URL`)
+- **Financial & Government IDs**: UK 8-digit bank accounts & GB IBANs (`BANK_ACCOUNT`), UK 6-digit sort codes (`ROUTING_NUMBER`), UK UTR/PAYE tax references (`TAX_ID`), UK National Insurance numbers, 10-digit NHS/CHI numbers & court application/case codes (`GOVERNMENT_ID`), passports (`PASSPORT`), and driving licences (`DRIVERS_LICENSE`)
 - **Hard negatives intentionally left untagged**: UK judges (`Mr Justice ...`, `HHJ ...`), neutral citations (`[2015] UKSC 36`), statutes, UK court addresses (`Royal Courts of Justice, Strand`), law firms, chambers, NHS Trust/hospital public addresses, and bank HQ addresses.
 
 ## Browser / Node Usage (`@huggingface/transformers`)
