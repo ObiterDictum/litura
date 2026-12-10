@@ -2,6 +2,8 @@
 
 **Litura** *(Latin: erasure, striking out on a manuscript)* is Obiter's family of 100% on-device UK legal PII redaction models, built on the MIT-licensed [`jhu-clsp/ettin-encoder`](https://huggingface.co/jhu-clsp/ettin-encoder-17m) architecture and exported to ONNX for **browser WebGPU (`fp16`)**, **WASM SIMD (`q8`)**, and **native CPU (`q8`)** via `@huggingface/transformers`.
 
+Read the technical whitepaper: **[WHITEPAPER.md](WHITEPAPER.md)**.
+
 ## Model Family (Hugging Face: [`Obiter`](https://huggingface.co/Obiter))
 
 | Model | Base Encoder (MIT) | Params | Target Runtime | Artifacts |
