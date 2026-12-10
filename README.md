@@ -9,14 +9,23 @@
 | **[`Obiter/litura-17m`](https://huggingface.co/Obiter/litura-17m)** | `jhu-clsp/ettin-encoder-17m` (6L × 256H, distilled from `litura-32m`) | 16.8M | Browser WASM, phones, local CPU | `onnx/model_q8.onnx` (`18.51 MB`, `99.71%` parity), `onnx/model_fp16.onnx` (`32.42 MB`, `99.98%` parity) |
 | **[`Obiter/litura-32m`](https://huggingface.co/Obiter/litura-32m)** | `jhu-clsp/ettin-encoder-32m` (12L × 384H) | 31.9M | Browser WebGPU, desktop | `onnx/model_fp16.onnx` (`61.46 MB`, `100.0%` parity), `onnx/model_q8.onnx` (`37.75 MB`, `99.59%` parity) |
 
-## Benchmarks (995 Full Documents, CPU ONNX `q8`)
+## Benchmarks (Legal PII Evaluation)
 
-Full 10-model benchmark data: [`benchmarks/benchmark_full_995.csv`](benchmarks/benchmark_full_995.csv) / [`benchmarks/benchmark_full_995.json`](benchmarks/benchmark_full_995.json).
+Evaluated on **240 held-out UK legal documents** (witness statements, pleadings, correspondence, clinical negligence, banking, and zero-PII legal boilerplate) and the full **555-document TAB test split** (unseen ECHR court judgments). Raw data: [`benchmarks/benchmark_full_995.csv`](benchmarks/benchmark_full_995.csv) / [`benchmarks/benchmark_full_995.json`](benchmarks/benchmark_full_995.json).
 
-| Model | Q8 Size | UK Legal Recall (`240`) | UK Over-Redact | TAB Direct Recall (`555` ECHR) | TAB Over-Redact | UK CPU Speed |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **`Obiter/litura-17m`** (`q8`) | **18.51 MB** | **`93.75%`** | **`0.91%`** | **`77.23%`** | **`0.06%`** | **`28.5 ms/doc`** |
-| **`Obiter/litura-32m`** (`q8`) | 37.75 MB | `93.55%` | `1.09%` | **`81.39%`** | **`0.06%`** | `66.0 ms/doc` |
+| Model | Params | Size | Runtime | UK Legal Recall (`240`) ↑ | UK Over-Redact ↓ | TAB Direct Recall (`555`) ↑ | TAB Over-Redact ↓ |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| **`Obiter/litura-17m`** (`q8`, MIT) | **16.8M** | **18.5 MB** | CPU ONNX | **`93.75%`** | `0.91%` | `77.23%` | **`0.06%`** |
+| **`Obiter/litura-32m`** (`q8`, MIT) | **31.9M** | **37.8 MB** | CPU ONNX | `93.55%` | `1.09%` | `81.39%` | **`0.06%`** |
+| `nvidia/gliner-PII` | 570M | 1.1 GB | L40S GPU | `89.80%` | `1.75%` | `64.21%` | `1.81%` |
+| `iiiorg/piiranha-v1` | 280M | 1.1 GB | L40S GPU | `82.15%` | `1.12%` | `48.45%` | `0.34%` |
+| `divergentlabs/masker` v2 | 278M | 381 MB | L40S GPU | `80.81%` | `1.88%` | **`86.79%`** | `0.95%` |
+| `openai/privacy-filter` | 1.5B | 3.0 GB | L40S GPU | `80.61%` | `1.07%` | `53.16%` | `0.47%` |
+| `LiquidAI/LFM2.5-Encoder-350M-PII` | 350M | 700 MB | L40S GPU | `73.66%` | `1.49%` | `62.97%` | `0.85%` |
+| `Microsoft Presidio` | ~12M+ | CPU | CPU | `57.37%` | `3.12%` | `62.47%` | `2.92%` |
+| `gretelai/gretel-gliner-bi-large` | 350M | 700 MB | L40S GPU | `46.66%` | **`0.45%`** | `40.76%` | `0.10%` |
+
+- **On-device CPU latency (`UK Legal` / `TAB`)**: `Obiter/litura-17m` runs at **`28.5 ms/doc`** / **`33.9 ms/doc`** on CPU ONNX; `Obiter/litura-32m` runs at `66.0 ms/doc` / `78.1 ms/doc`.
 
 ## Entity Taxonomy (35 BIO Labels)
 
