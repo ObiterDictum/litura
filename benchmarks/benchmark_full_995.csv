@@ -1,0 +1,11 @@
+model,repo_id,params_m,size_mb,licence,uk_docs,uk_recall,uk_char_over_redaction,uk_zero_pii_fp_spans,uk_ms_per_doc,tab_docs,tab_direct_recall,tab_direct_leak_rate,tab_all_mask_recall,tab_char_over_redaction,tab_ms_per_doc,rb_docs,rb_recall,rb_char_over_redaction,rb_zero_pii_fp_spans,rb_ms_per_doc
+Obiter/litura-17m (q8 ONNX),Obiter/litura-17m,16.8,18.52,MIT,240,0.9428,0.0104,83,32.4,555,0.6197,0.3803,0.2341,0.0037,35.3,200,0.262,0.034,0,167.1
+Obiter/litura-32m (q8 ONNX),Obiter/litura-32m,31.9,37.85,MIT,240,0.9338,0.0121,138,73.8,555,0.6197,0.3803,0.2329,0.0035,79.4,200,0.2904,0.025,0,383.4
+nationaldesignstudio/rampart (q4 ONNX),qarlus/rampart,18.5,14.01,CC-BY-4.0,240,0.796,0.0076,76,66.8,555,0.5397,0.4603,0.1733,0.0025,81.7,200,0.2068,0.0076,0,391.2
+Microsoft Presidio (spaCy sm),presidio-analyzer,12.0,12.0,MIT,240,0.5737,0.0312,383,124.5,555,0.6247,0.3753,0.7554,0.0292,152.4,200,0.6499,0.0866,0,562.0
+nvidia/gliner-PII (570M),nvidia/gliner-PII,570.0,1140.0,NVIDIA Open Model,240,0.898,0.0175,213,108.4,555,0.6421,0.3579,0.2919,0.0181,138.7,200,0.1781,0.0155,0,501.4
+gretelai/gretel-gliner-bi-large (350M),gretelai/gretel-gliner-bi-large-v1.0,350.0,700.0,Apache-2.0,240,0.4666,0.0045,57,88.0,555,0.4076,0.5924,0.1053,0.001,111.7,200,0.1022,0.0016,0,435.7
+openai/privacy-filter (1.5B),openai/privacy-filter,1500.0,3000.0,OpenAI,240,0.8061,0.0107,21,653.1,555,0.5316,0.4684,0.3204,0.0047,760.4,200,0.3723,0.042,0,2671.9
+LiquidAI/LFM2.5-Encoder-350M-PII,LiquidAI/LFM2.5-Encoder-350M-PII-Detector,350.0,700.0,LFM Open,240,0.7366,0.0149,47,19.6,555,0.6297,0.3703,0.2889,0.0085,21.9,200,0.503,0.0047,0,92.8
+iiiorg/piiranha-v1 (280M),iiiorg/piiranha-v1-detect-personal-information,280.0,1070.0,CC-BY-NC-ND-4.0,240,0.8215,0.0112,93,26.9,555,0.4845,0.5155,0.2116,0.0034,29.1,200,0.2269,0.0053,0,96.4
+divergentlabs/masker v2 (278M),divergentlabs/masker,278.0,381.0,Apache-2.0,240,0.8081,0.0188,238,24.3,555,0.8679,0.1321,0.6227,0.0095,29.2,200,0.2085,0.0104,0,96.2

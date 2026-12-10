@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import time
 from dataclasses import dataclass
@@ -12,8 +13,32 @@ import numpy as np
 import onnxruntime as ort
 import torch
 from datasets import load_dataset
-from huggingface_hub import hf_hub_download, snapshot_download
+from huggingface_hub import snapshot_download
 from transformers import AutoModelForTokenClassification, AutoTokenizer
+
+GLINER_LABELS = [
+    "person",
+    "given name",
+    "surname",
+    "email",
+    "phone number",
+    "url",
+    "street address",
+    "city",
+    "postcode",
+    "zip code",
+    "bank account",
+    "sort code",
+    "routing number",
+    "tax id",
+    "national insurance number",
+    "nhs number",
+    "government id",
+    "passport number",
+    "drivers license",
+    "ssn",
+    "credit card",
+]
 
 
 @dataclass(frozen=True)
@@ -64,24 +89,44 @@ MODELS: list[ModelSpec] = [
         hyphen_to_space=True,
     ),
     ModelSpec(
-        name="CobuildX/cbx-pii-extractor-17M",
-        repo_id="CobuildX-AI/cbx-pii-extractor-17M",
-        revision="v0.2",
-        kind="pt",
-        params_m=16.8,
-        size_mb=64.5,
-        licence="Apache-2.0",
-        tokenizer_override="jhu-clsp/ettin-encoder-17m",
+        name="Microsoft Presidio (spaCy sm)",
+        repo_id="presidio-analyzer",
+        kind="presidio",
+        params_m=12.0,
+        size_mb=12.0,
+        licence="MIT",
     ),
     ModelSpec(
-        name="CobuildX/cbx-pii-extractor-32M",
-        repo_id="CobuildX-AI/cbx-pii-extractor-32M",
-        revision="v0.3",
-        kind="pt",
-        params_m=31.9,
-        size_mb=122.5,
+        name="nvidia/gliner-PII (570M)",
+        repo_id="nvidia/gliner-PII",
+        kind="gliner",
+        params_m=570.0,
+        size_mb=1140.0,
+        licence="NVIDIA Open Model",
+    ),
+    ModelSpec(
+        name="gretelai/gretel-gliner-bi-large (350M)",
+        repo_id="gretelai/gretel-gliner-bi-large-v1.0",
+        kind="gliner",
+        params_m=350.0,
+        size_mb=700.0,
         licence="Apache-2.0",
-        tokenizer_override="jhu-clsp/ettin-encoder-32m",
+    ),
+    ModelSpec(
+        name="openai/privacy-filter (1.5B)",
+        repo_id="openai/privacy-filter",
+        kind="pt",
+        params_m=1500.0,
+        size_mb=3000.0,
+        licence="OpenAI",
+    ),
+    ModelSpec(
+        name="LiquidAI/LFM2.5-Encoder-350M-PII",
+        repo_id="LiquidAI/LFM2.5-Encoder-350M-PII-Detector",
+        kind="pt",
+        params_m=350.0,
+        size_mb=700.0,
+        licence="LFM Open",
     ),
     ModelSpec(
         name="iiiorg/piiranha-v1 (280M)",
@@ -147,18 +192,48 @@ def decode_token_logits(
 
 
 class ModelRunner:
-    def __init__(self, spec: ModelSpec, cache_dir: Path) -> None:
+    def __init__(self, spec: ModelSpec, cache_dir: Path, device: torch.device) -> None:
         self.spec = spec
+        self.device = device
+        self.session = None
+        self.pt_model = None
+        self.gliner_model = None
+        self.presidio = None
+        self.tokenizer = None
+        self.id2label: dict[int, str] = {}
+        self.input_names: set[str] = set()
+
+        if spec.kind == "presidio":
+            from presidio_analyzer import AnalyzerEngine
+
+            self.presidio = AnalyzerEngine()
+            return
+
+        if spec.kind == "gliner":
+            from gliner import GLiNER
+
+            self.gliner_model = GLiNER.from_pretrained(spec.repo_id)
+            if device.type == "cuda":
+                self.gliner_model = self.gliner_model.to(device)
+            return
+
         tok_src = spec.tokenizer_override or spec.repo_id
         tok_rev = None if spec.tokenizer_override else spec.revision
-        self.tokenizer = AutoTokenizer.from_pretrained(tok_src, revision=tok_rev, use_fast=True)
+        self.tokenizer = AutoTokenizer.from_pretrained(
+            tok_src, revision=tok_rev, use_fast=True, trust_remote_code=True
+        )
 
         if spec.kind == "onnx":
             local_dir = Path(
                 snapshot_download(
                     spec.repo_id,
                     revision=spec.revision,
-                    allow_patterns=["config.json", "tokenizer*", "special_tokens*", spec.onnx_file or "onnx/*.onnx"],
+                    allow_patterns=[
+                        "config.json",
+                        "tokenizer*",
+                        "special_tokens*",
+                        spec.onnx_file or "onnx/*.onnx",
+                    ],
                     local_dir=str(cache_dir / spec.repo_id.replace("/", "__")),
                 )
             )
@@ -167,35 +242,49 @@ class ModelRunner:
             onnx_path = local_dir / (spec.onnx_file or "onnx/model_q8.onnx")
             self.session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
             self.input_names = {i.name for i in self.session.get_inputs()}
-            self.pt_model = None
         else:
-            self.pt_model = AutoModelForTokenClassification.from_pretrained(
-                spec.repo_id, revision=spec.revision
+            dtype = (
+                torch.bfloat16
+                if device.type == "cuda" and torch.cuda.is_bf16_supported()
+                else torch.float32
             )
-            if spec.repo_id.startswith("CobuildX-AI/"):
-                from safetensors.torch import load_file
-                sf_path = hf_hub_download(spec.repo_id, "model.safetensors", revision=spec.revision)
-                raw_sd = load_file(sf_path)
-                expected_keys = set(self.pt_model.state_dict().keys())
-                remapped = {}
-                for k, v in raw_sd.items():
-                    if k in expected_keys:
-                        remapped[k] = v
-                    elif f"model.{k}" in expected_keys:
-                        remapped[f"model.{k}"] = v
-                    elif k.startswith("model.") and k[6:] in expected_keys:
-                        remapped[k[6:]] = v
-                missing, unexpected = self.pt_model.load_state_dict(remapped, strict=False)
-                if len(missing) > 2:
-                    raise RuntimeError(f"CobuildX weight load mismatch: missing={len(missing)} sample={missing[:3]}")
+            self.pt_model = AutoModelForTokenClassification.from_pretrained(
+                spec.repo_id,
+                revision=spec.revision,
+                torch_dtype=dtype,
+                trust_remote_code=True,
+            ).to(device)
             self.pt_model.eval()
             if hasattr(self.pt_model.config, "reference_compile"):
                 self.pt_model.config.reference_compile = False
             self.id2label = {int(k): str(v) for k, v in self.pt_model.config.id2label.items()}
-            self.session = None
-            self.input_names = set()
 
     def predict(self, text: str) -> list[tuple[int, int]]:
+        if self.presidio is not None:
+            results = self.presidio.analyze(text=text, language="en", score_threshold=self.spec.min_score)
+            return [(int(r.start), int(r.end)) for r in results if r.end > r.start]
+
+        if self.gliner_model is not None:
+            spans: list[tuple[int, int]] = []
+            step = 1500
+            overlap = 150
+            pos = 0
+            while pos < len(text):
+                chunk = text[pos : pos + step]
+                ents = self.gliner_model.predict_entities(
+                    chunk, GLINER_LABELS, threshold=self.spec.min_score
+                )
+                for e in ents:
+                    s = pos + int(e["start"])
+                    end = pos + int(e["end"])
+                    if end > s:
+                        spans.append((s, end))
+                if pos + step >= len(text):
+                    break
+                pos += step - overlap
+            return spans
+
+        assert self.tokenizer is not None
         infer_text = text.replace("-", " ") if self.spec.hyphen_to_space else text
         enc = self.tokenizer(
             infer_text,
@@ -218,23 +307,31 @@ class ModelRunner:
             else:
                 assert self.pt_model is not None
                 with torch.no_grad():
-                    logits = self.pt_model(
-                        input_ids=torch.from_numpy(ids),
-                        attention_mask=torch.from_numpy(mask),
-                    ).logits[0].numpy()
+                    logits = (
+                        self.pt_model(
+                            input_ids=torch.from_numpy(ids).to(self.device),
+                            attention_mask=torch.from_numpy(mask).to(self.device),
+                        )
+                        .logits[0]
+                        .float()
+                        .cpu()
+                        .numpy()
+                    )
             all_spans.extend(
                 decode_token_logits(logits, enc["offset_mapping"][w], self.id2label, self.spec.min_score)
             )
         return all_spans
 
 
-def eval_uk_dev(runner: ModelRunner, docs: list[dict[str, Any]]) -> dict[str, Any]:
+def eval_span_dataset(
+    runner: ModelRunner,
+    docs: list[tuple[str, list[tuple[int, int]]]],
+    prefix: str,
+) -> dict[str, Any]:
     gold_total = hit_total = zero_fp = 0
     non_pii_chars = over_chars = 0
     t0 = time.perf_counter()
-    for d in docs:
-        text = d["text"]
-        gold = [(int(s["start"]), int(s["end"])) for s in d.get("spans", [])]
+    for text, gold in docs:
         preds = runner.predict(text)
         if not gold:
             zero_fp += len(preds)
@@ -254,10 +351,11 @@ def eval_uk_dev(runner: ModelRunner, docs: list[dict[str, Any]]) -> dict[str, An
         over_chars += int((p_mask & non_pii).sum())
     ms = (time.perf_counter() - t0) * 1000.0 / max(1, len(docs))
     return {
-        "uk_recall": round(hit_total / max(1, gold_total), 4),
-        "uk_char_over_redaction": round(over_chars / max(1, non_pii_chars), 4),
-        "uk_zero_pii_fp_spans": zero_fp,
-        "uk_ms_per_doc": round(ms, 1),
+        f"{prefix}_docs": len(docs),
+        f"{prefix}_recall": round(hit_total / max(1, gold_total), 4),
+        f"{prefix}_char_over_redaction": round(over_chars / max(1, non_pii_chars), 4),
+        f"{prefix}_zero_pii_fp_spans": zero_fp,
+        f"{prefix}_ms_per_doc": round(ms, 1),
     }
 
 
@@ -309,6 +407,7 @@ def eval_tab(runner: ModelRunner, tab_rows: list[dict[str, Any]]) -> dict[str, A
     ms = (time.perf_counter() - t0) * 1000.0 / max(1, len(tab_rows))
     dr = direct_hit / max(1, direct_total)
     return {
+        "tab_docs": len(tab_rows),
         "tab_direct_recall": round(dr, 4),
         "tab_direct_leak_rate": round(1.0 - dr, 4),
         "tab_all_mask_recall": round(all_hit / max(1, all_total), 4),
@@ -317,26 +416,91 @@ def eval_tab(runner: ModelRunner, tab_rows: list[dict[str, Any]]) -> dict[str, A
     }
 
 
+def load_redaction_bench() -> list[tuple[str, list[tuple[int, int]]]]:
+    docs: list[tuple[str, list[tuple[int, int]]]] = []
+    for ds_name in ("aibotjock/RedactionBench", "A10Networks/RedactionBench"):
+        try:
+            ds = load_dataset(ds_name, split="test")
+        except Exception:
+            try:
+                ds = load_dataset(ds_name, split="train")
+            except Exception:
+                continue
+        for row in ds:
+            text = str(row.get("text") or row.get("document") or row.get("content") or "")
+            if not text:
+                continue
+            raw_spans = row.get("spans") or row.get("annotations") or row.get("entities") or []
+            if isinstance(raw_spans, str):
+                try:
+                    raw_spans = json.loads(raw_spans)
+                except Exception:
+                    raw_spans = []
+            spans: list[tuple[int, int]] = []
+            for s in raw_spans:
+                if not isinstance(s, dict):
+                    continue
+                kind = str(s.get("tier") or s.get("priority") or s.get("type") or "mandatory").lower()
+                if kind == "combinator":
+                    continue
+                st = s.get("start") if "start" in s else s.get("start_offset")
+                en = s.get("end") if "end" in s else s.get("end_offset")
+                if st is not None and en is not None and int(en) > int(st):
+                    spans.append((int(st), int(en)))
+            docs.append((text, spans))
+        if docs:
+            print(f"Loaded RedactionBench ({ds_name}): {len(docs)} docs", flush=True)
+            return docs
+    print("WARNING: RedactionBench could not be loaded", flush=True)
+    return docs
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--uk-dev", type=Path, required=True)
-    parser.add_argument("--tab-docs", type=int, default=100)
+    parser.add_argument("--uk-dev", type=Path, nargs="+", required=True)
+    parser.add_argument("--tab-docs", type=int, default=555)
     parser.add_argument("--cache-dir", type=Path, default=Path("/tmp/litura-bench-models"))
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
 
     torch._dynamo.config.disable = True
-    uk_docs = [json.loads(l) for l in args.uk_dev.read_text(encoding="utf-8").splitlines() if l.strip()]
+    torch.backends.cudnn.enabled = False
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print(f"Benchmark device: {device}", flush=True)
+
+    uk_docs: list[tuple[str, list[tuple[int, int]]]] = []
+    for p in args.uk_dev:
+        for line in p.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            d = json.loads(line)
+            spans = [(int(s["start"]), int(s["end"])) for s in d.get("spans", [])]
+            uk_docs.append((d["text"], spans))
+    print(f"Loaded UK Legal eval: {len(uk_docs)} docs", flush=True)
+
     tab_ds = load_dataset("ildpil/text-anonymization-benchmark", split="test")
     tab_rows = [row for _, row in zip(range(args.tab_docs), tab_ds)]
+    print(f"Loaded TAB test split: {len(tab_rows)} docs", flush=True)
+
+    rb_docs = load_redaction_bench()
 
     results: list[dict[str, Any]] = []
+    completed: dict[str, dict[str, Any]] = {}
+    if args.output.is_file():
+        for row in json.loads(args.output.read_text(encoding="utf-8")):
+            if "error" not in row:
+                completed[row["model"]] = row
     for spec in MODELS:
+        if spec.name in completed:
+            print(f"==> Reusing completed result for {spec.name}", flush=True)
+            results.append(completed[spec.name])
+            continue
         print(f"==> Benchmarking {spec.name} ...", flush=True)
         try:
-            runner = ModelRunner(spec, args.cache_dir)
-            uk_res = eval_uk_dev(runner, uk_docs)
+            runner = ModelRunner(spec, args.cache_dir, device)
+            uk_res = eval_span_dataset(runner, uk_docs, "uk")
             tab_res = eval_tab(runner, tab_rows)
+            rb_res = eval_span_dataset(runner, rb_docs, "rb") if rb_docs else {}
             row = {
                 "model": spec.name,
                 "repo_id": spec.repo_id,
@@ -345,16 +509,31 @@ def main() -> None:
                 "licence": spec.licence,
                 **uk_res,
                 **tab_res,
+                **rb_res,
             }
             results.append(row)
             print(json.dumps(row), flush=True)
+            del runner
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
         except Exception as exc:
             print(f"FAILED {spec.name}: {exc}", flush=True)
-            results.append({"model": spec.name, "error": str(exc)})
+            results.append({"model": spec.name, "repo_id": spec.repo_id, "error": str(exc)})
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(results, indent=2), encoding="utf-8")
-    print(f"Saved full results to {args.output}", flush=True)
+
+    csv_path = args.output.with_suffix(".csv")
+    keys: list[str] = []
+    for r in results:
+        for k in r:
+            if k not in keys:
+                keys.append(k)
+    with csv_path.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=keys)
+        writer.writeheader()
+        writer.writerows(results)
+    print(f"Saved JSON to {args.output} and CSV to {csv_path}", flush=True)
 
 
 if __name__ == "__main__":
