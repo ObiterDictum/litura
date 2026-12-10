@@ -1,0 +1,64 @@
+run_name: litura-17m-v2
+seed: 42
+label_schema: config/litura-labels.json
+
+student:
+  backbone: jhu-clsp/ettin-encoder-17m
+  revision: main
+  target_params_m: 16.8
+  max_length: 512
+  chunk_tokens: 480
+  token_overlap: 64
+  hyphen_to_space: true
+  dropout: 0.1
+
+teacher:
+  model_id: /home/ubuntu/obiter-redact-train/runs/litura-32m-v5/student_fp32
+  revision: null
+  override_checkpoint: /home/ubuntu/obiter-redact-train/runs/litura-32m-v5/student_fp32
+  temperature: 2.0
+  kl_alpha: 0.70
+  cache_logits: true
+  batch_size: 64
+  full_label_kl: true
+
+distillation:
+  epochs: 4
+  batch_size: 32
+  grad_accum_steps: 1
+  learning_rate: 6.5e-5
+  weight_decay: 0.01
+  warmup_ratio: 0.08
+  max_grad_norm: 1.0
+  bf16: true
+  entity_loss_weight: 1.0
+  o_loss_weight: 1.15
+
+qat:
+  enabled: false
+  backend: fbgemm
+  epochs: 0
+  batch_size: 32
+  grad_accum_steps: 1
+  learning_rate: 1.5e-5
+  warmup_ratio: 0.1
+  kl_alpha: 0.70
+  freeze_observers_after_epoch: 1
+  quantize_embeddings: false
+
+skip_gate:
+  enabled: false
+  backbone: prajjwal1/bert-tiny
+  max_size_mb: 2.0
+  epochs: 4
+  batch_size: 64
+  learning_rate: 5.0e-5
+  pos_weight: 25.0
+  target_recall: 0.999
+
+export:
+  opset: 17
+  max_q8_size_mb: 25.0
+  max_fp16_size_mb: 36.0
+  min_token_agreement: 0.99
+  calibration_samples: 256

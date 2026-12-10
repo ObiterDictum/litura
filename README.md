@@ -6,15 +6,17 @@
 
 | Model | Base Encoder (MIT) | Params | Target Runtime | Artifacts |
 | --- | --- | ---: | --- | --- |
-| **[`Obiter/litura-17m`](https://huggingface.co/Obiter/litura-17m)** | `jhu-clsp/ettin-encoder-17m` (6L × 256H, distilled from `litura-32m`) | 16.8M | Browser WASM, phones, local CPU | `onnx/model_q8.onnx` (`18.52 MB`, `99.77%` parity), `onnx/model_fp16.onnx` (`32.41 MB`, `99.99%` parity), `model.safetensors` |
-| **[`Obiter/litura-32m`](https://huggingface.co/Obiter/litura-32m)** | `jhu-clsp/ettin-encoder-32m` (12L × 384H) | 31.9M | Browser WebGPU, desktop | `onnx/model_fp16.onnx` (`61.44 MB`, `100.0%` parity), `onnx/model_q8.onnx` (`37.85 MB`, `99.48%` parity) |
+| **[`Obiter/litura-17m`](https://huggingface.co/Obiter/litura-17m)** | `jhu-clsp/ettin-encoder-17m` (6L × 256H, distilled from `litura-32m`) | 16.8M | Browser WASM, phones, local CPU | `onnx/model_q8.onnx` (`18.51 MB`, `99.71%` parity), `onnx/model_fp16.onnx` (`32.42 MB`, `99.98%` parity) |
+| **[`Obiter/litura-32m`](https://huggingface.co/Obiter/litura-32m)** | `jhu-clsp/ettin-encoder-32m` (12L × 384H) | 31.9M | Browser WebGPU, desktop | `onnx/model_fp16.onnx` (`61.46 MB`, `100.0%` parity), `onnx/model_q8.onnx` (`37.75 MB`, `99.59%` parity) |
 
-## Benchmarks
+## Benchmarks (995 Full Documents, CPU ONNX `q8`)
 
-| Model | Q8 Size | Bespoke UK Legal Dev (Raw Recall / Strict BIO F1) | TAB Direct Recall (200 ECHR Judgments) | TAB All-Mask Recall | TAB CPU Speed |
-| --- | ---: | --- | ---: | ---: | ---: |
-| **`Obiter/litura-17m`** (`q8`) | **18.52 MB** | **`94.52%`** / **`0.769`** | **`0.6706`** | **`0.2479`** | **`79.6 ms/doc`** |
-| **`Obiter/litura-32m`** (`fp16` / `q8`) | 37.85 MB | **`94.64%`** / `0.710` | `0.6677` | `0.2406` | — |
+Full 10-model benchmark data: [`benchmarks/benchmark_full_995.csv`](benchmarks/benchmark_full_995.csv) / [`benchmarks/benchmark_full_995.json`](benchmarks/benchmark_full_995.json).
+
+| Model | Q8 Size | UK Legal Recall (`240`) | UK Over-Redact | TAB Direct Recall (`555` ECHR) | TAB Over-Redact | UK CPU Speed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **`Obiter/litura-17m`** (`q8`) | **18.51 MB** | **`93.75%`** | **`0.91%`** | **`77.23%`** | **`0.06%`** | **`28.5 ms/doc`** |
+| **`Obiter/litura-32m`** (`q8`) | 37.75 MB | `93.55%` | `1.09%` | **`81.39%`** | **`0.06%`** | `66.0 ms/doc` |
 
 ## Entity Taxonomy (35 BIO Labels)
 

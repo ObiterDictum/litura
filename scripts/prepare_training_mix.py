@@ -29,10 +29,22 @@ OPENPII_LABEL_MAP: dict[str, str] = {
     "ACCOUNTNUM": "BANK_ACCOUNT",
     "BANK_ACCOUNT": "BANK_ACCOUNT",
     "IBAN": "BANK_ACCOUNT",
+    "CREDITCARDNUMBER": "BANK_ACCOUNT",
+    "CREDIT_CARD": "BANK_ACCOUNT",
+    "CREDITCARD": "BANK_ACCOUNT",
     "ROUTING_NUMBER": "ROUTING_NUMBER",
+    "SORT_CODE": "ROUTING_NUMBER",
+    "SWIFT": "ROUTING_NUMBER",
+    "BIC": "ROUTING_NUMBER",
+    "IPV4": "URL",
+    "IPV6": "URL",
+    "IP_ADDRESS": "URL",
     "IDCARDNUM": "GOVERNMENT_ID",
     "GOVERNMENT_ID": "GOVERNMENT_ID",
     "SOCIALNUM": "GOVERNMENT_ID",
+    "SSN": "GOVERNMENT_ID",
+    "NATIONAL_INSURANCE": "GOVERNMENT_ID",
+    "NHS_NUMBER": "GOVERNMENT_ID",
     "PASSPORT": "PASSPORT",
     "DRIVERLICENSENUM": "DRIVERS_LICENSE",
     "DRIVERS_LICENSE": "DRIVERS_LICENSE",
@@ -238,9 +250,9 @@ def sample_real_ner_person_docs(
             return
         try:
             ds = (
-                load_dataset(name, subset, split=split, streaming=True, trust_remote_code=True)
+                load_dataset(name, subset, split=split, streaming=False, trust_remote_code=True)
                 if subset
-                else load_dataset(name, split=split, streaming=True, trust_remote_code=True)
+                else load_dataset(name, split=split, streaming=False, trust_remote_code=True)
             )
         except Exception as exc:
             print(f"WARNING: skipping {name} ({subset}): {exc}")
@@ -443,9 +455,170 @@ def build_court_location_negatives(count: int, seed: int) -> list[dict[str, Any]
     return docs
 
 
+def sample_tab_train_docs(max_rows: int, upweight: int) -> list[dict[str, Any]]:
+    if max_rows <= 0:
+        return []
+    import zipfile
+    from huggingface_hub import hf_hub_download
+
+    zip_path = hf_hub_download(
+        repo_id="ildpil/text-anonymization-benchmark",
+        filename="echr_train.zip",
+        repo_type="dataset",
+    )
+    rows: list[dict[str, Any]] = []
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for name in zf.namelist():
+            if not name.endswith(".json"):
+                continue
+            data = json.loads(zf.read(name).decode("utf-8"))
+            if isinstance(data, list):
+                rows.extend(data)
+            elif isinstance(data, dict):
+                rows.append(data)
+
+    docs: list[dict[str, Any]] = []
+    for idx, row in enumerate(rows):
+        if len(docs) >= max_rows:
+            break
+        text = str(row.get("text") or "")
+        if len(text) < 40:
+            continue
+        raw_ann = row.get("annotations") or row.get("entity_mentions") or {}
+        mentions: list[dict[str, Any]] = []
+        if isinstance(raw_ann, dict):
+            for ann in raw_ann.values():
+                if isinstance(ann, dict):
+                    mentions = list(ann.get("entity_mentions", []))
+                    break
+        elif isinstance(raw_ann, list):
+            mentions = list(raw_ann)
+
+        spans: list[dict[str, Any]] = []
+        for m in mentions:
+            id_type = str(m.get("identifier_type", "NO_MASK")).upper()
+            if id_type != "DIRECT":
+                continue
+            et = str(m.get("entity_type", "")).upper()
+            gs = int(m["start_offset"])
+            ge = int(m["end_offset"])
+            if gs < 0 or ge <= gs or ge > len(text):
+                continue
+            chunk = text[gs:ge]
+            if et == "PERSON":
+                parts = chunk.split()
+                if len(parts) >= 2:
+                    last_start = chunk.rfind(parts[-1])
+                    if last_start > 0:
+                        g_end = gs + last_start
+                        while g_end > gs and text[g_end - 1].isspace():
+                            g_end -= 1
+                        if g_end > gs:
+                            spans.append({"start": gs, "end": g_end, "label": "GIVEN_NAME", "text": text[gs:g_end]})
+                        spans.append({"start": gs + last_start, "end": ge, "label": "SURNAME", "text": text[gs + last_start : ge]})
+                    else:
+                        spans.append({"start": gs, "end": ge, "label": "SURNAME", "text": chunk})
+                else:
+                    spans.append({"start": gs, "end": ge, "label": "SURNAME", "text": chunk})
+            elif et == "CODE":
+                spans.append({"start": gs, "end": ge, "label": "GOVERNMENT_ID", "text": chunk})
+
+        clean_spans = validate_record(text, spans)
+        if not clean_spans:
+            continue
+        docs.append(
+            {
+                "id": f"tab-train-{idx:05d}",
+                "split": "train",
+                "source": "tab_train",
+                "genre": "echr_judgment",
+                "text": text,
+                "spans": clean_spans,
+            }
+        )
+    out: list[dict[str, Any]] = []
+    for rep in range(max(1, upweight)):
+        for doc in docs:
+            entry = dict(doc)
+            entry["id"] = f"{doc['id']}__rep{rep}"
+            out.append(entry)
+    return out
+
+
+PUBLIC_URLS = (
+    "https://www.gov.uk/check-a-university",
+    "https://www.gov.uk/guidance/civil-procedure-rules",
+    "https://www.legislation.gov.uk/ukpga/2018/12/contents",
+    "https://www.legislation.gov.uk/ukpga/1998/42/schedule/1",
+    "https://www.supremecourt.uk/cases/uksc-2015-0036.html",
+    "https://www.judiciary.uk/guidance-and-resources/practice-directions/",
+    "https://www.qaa.ac.uk/quality-code",
+    "https://www.officeforstudents.org.uk/publications/",
+    "https://hudoc.echr.coe.int/eng",
+    "https://www.bailii.org/ew/cases/EWCA/Civ/",
+    "https://www.ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/",
+    "https://www.sra.org.uk/solicitors/standards-regulations/",
+)
+
+DOCKER_IMAGES = (
+    "gcr.io/distroless/static-debian12:nonroot",
+    "ghcr.io/obiter/worker:v2.14.0-alpine",
+    "registry.k8s.io/ingress-nginx/controller:v1.11.2",
+    "docker.io/library/postgres:16.4-bookworm",
+    "quay.io/prometheus/node-exporter:v1.8.2",
+    "mcr.microsoft.com/playwright:v1.48.0-noble",
+)
+
+
+def build_technical_and_url_negatives(count: int, seed: int) -> list[dict[str, Any]]:
+    if count <= 0:
+        return []
+    rng = random.Random(seed + 1337)
+    hex_chars = "0123456789abcdef"
+    b64_chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    docs: list[dict[str, Any]] = []
+    for i in range(count):
+        c1 = "".join(rng.choices(hex_chars, k=6))
+        c2 = "".join(rng.choices(hex_chars, k=6))
+        c3 = "".join(rng.choices(hex_chars, k=6))
+        sha = "".join(rng.choices(hex_chars, k=32))
+        tok = "".join(rng.choices(b64_chars, k=36))
+        u1, u2 = rng.sample(PUBLIC_URLS, 2)
+        img = rng.choice(DOCKER_IMAGES)
+        p1, p2, p3 = rng.sample([80, 443, 3000, 5432, 6379, 8080, 8443, 9090, 9200], 3)
+        ts = rng.randint(1700000000, 1799999999)
+        templates = (
+            f"Regulatory Guidance Reference\n"
+            f"Published standards are maintained at {u1} and {u2}. "
+            f"Statutory instruments are indexed under UKPGA 2018 c. 12 and CPR Part 31. "
+            f"Build revision {sha[:12]} deployed on timestamp {ts} with HTTP 200 OK.",
+            f"service:\n  image: {img}\n  ports:\n    - \"{p1}:{p1}\"\n    - \"{p2}:{p2}\"\n    - \"{p3}:{p3}\"\n"
+            f"  digest: sha256:{sha}\n  theme:\n    danger: \"#{c1}\"\n    success: \"#{c2}\"\n    primary: \"#{c3}\"\n"
+            f"  docs: {u1}\n",
+            f"/* Design system tokens — build {ts} */\n"
+            f":root {{ --bg: #{c1}; --fg: #{c2}; --accent: #{c3}; }}\n"
+            f"Container {img} listens on ports {p1} {p2} {p3}. "
+            f"Integrity hash: {tok}. See {u2} for compliance schema v2.4.1.",
+            f"{{\"status\": 200, \"timestamp\": {ts}, \"image\": \"{img}\", "
+            f"\"ports\": [{p1}, {p2}, {p3}], \"colors\": [\"#{c1}\", \"#{c2}\", \"#{c3}\"], "
+            f"\"checksum\": \"{tok}\", \"reference\": \"{u1}\"}}",
+        )
+        docs.append(
+            {
+                "id": f"tech-neg-{i:05d}",
+                "split": "train",
+                "source": "hard_negative",
+                "genre": "technical_and_public_url_negative",
+                "text": rng.choice(templates),
+                "spans": [],
+            }
+        )
+    return docs
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Build mixed UK legal + augmented openpii-1m + real EN NER + CJEU legal prose training JSONL"
+        description="Build mixed UK legal + TAB train + augmented openpii-1m + real EN NER + hard negatives JSONL"
     )
     parser.add_argument("--uk-train", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -455,6 +628,9 @@ def main() -> None:
     parser.add_argument("--wikiann-rows", type=int, default=10000)
     parser.add_argument("--cjeu-rows", type=int, default=10000)
     parser.add_argument("--court-neg-rows", type=int, default=500)
+    parser.add_argument("--tab-train-rows", type=int, default=0)
+    parser.add_argument("--tab-upweight", type=int, default=3)
+    parser.add_argument("--tech-neg-rows", type=int, default=0)
     parser.add_argument("--uk-upweight", type=int, default=3)
     parser.add_argument("--name-aug-prob", type=float, default=0.50)
     parser.add_argument("--seed", type=int, default=42)
@@ -472,6 +648,8 @@ def main() -> None:
     real_ner_docs = sample_real_ner_person_docs(args.conll_rows, args.wikiann_rows)
     cjeu_docs = sample_cjeu_legal_prose(args.cjeu_rows)
     court_neg_docs = build_court_location_negatives(args.court_neg_rows, args.seed)
+    tab_train_docs = sample_tab_train_docs(args.tab_train_rows, args.tab_upweight)
+    tech_neg_docs = build_technical_and_url_negatives(args.tech_neg_rows, args.seed)
 
     mixed: list[dict[str, Any]] = []
     for rep in range(max(1, args.uk_upweight)):
@@ -483,6 +661,8 @@ def main() -> None:
     mixed.extend(real_ner_docs)
     mixed.extend(cjeu_docs)
     mixed.extend(court_neg_docs)
+    mixed.extend(tab_train_docs)
+    mixed.extend(tech_neg_docs)
 
     rng = random.Random(args.seed)
     rng.shuffle(mixed)

@@ -1,6 +1,6 @@
 model,repo_id,params_m,size_mb,licence,uk_docs,uk_recall,uk_char_over_redaction,uk_zero_pii_fp_spans,uk_ms_per_doc,tab_docs,tab_direct_recall,tab_direct_leak_rate,tab_all_mask_recall,tab_char_over_redaction,tab_ms_per_doc,rb_docs,rb_recall,rb_char_over_redaction,rb_zero_pii_fp_spans,rb_ms_per_doc
-Obiter/litura-17m (q8 ONNX),Obiter/litura-17m,16.8,18.52,MIT,240,0.9428,0.0104,83,32.4,555,0.6197,0.3803,0.2341,0.0037,35.3,200,0.262,0.034,0,167.1
-Obiter/litura-32m (q8 ONNX),Obiter/litura-32m,31.9,37.85,MIT,240,0.9338,0.0121,138,73.8,555,0.6197,0.3803,0.2329,0.0035,79.4,200,0.2904,0.025,0,383.4
+Obiter/litura-17m (q8 ONNX),Obiter/litura-17m,16.8,18.51,MIT,240,0.9375,0.0091,55,28.5,555,0.7723,0.2277,0.0655,0.0006,33.9,200,0.1561,0.0051,0,159.0
+Obiter/litura-32m (q8 ONNX),Obiter/litura-32m,31.9,37.75,MIT,240,0.9355,0.0109,105,66.0,555,0.8139,0.1861,0.0725,0.0006,78.1,200,0.188,0.0045,0,370.9
 nationaldesignstudio/rampart (q4 ONNX),qarlus/rampart,18.5,14.01,CC-BY-4.0,240,0.796,0.0076,76,66.8,555,0.5397,0.4603,0.1733,0.0025,81.7,200,0.2068,0.0076,0,391.2
 Microsoft Presidio (spaCy sm),presidio-analyzer,12.0,12.0,MIT,240,0.5737,0.0312,383,124.5,555,0.6247,0.3753,0.7554,0.0292,152.4,200,0.6499,0.0866,0,562.0
 nvidia/gliner-PII (570M),nvidia/gliner-PII,570.0,1140.0,NVIDIA Open Model,240,0.898,0.0175,213,108.4,555,0.6421,0.3579,0.2919,0.0181,138.7,200,0.1781,0.0155,0,501.4
