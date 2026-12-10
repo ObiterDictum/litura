@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+runs/
+exports/
+corpus/
+data/
+reports/
+*.onnx
+*.safetensors
+*.bin
+*.jsonl
+*.log
+.env
